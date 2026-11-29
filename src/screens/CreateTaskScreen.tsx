@@ -459,7 +459,7 @@ export default function CreateTaskScreen({ navigation }: any) {
                 </TouchableOpacity>
               )}
             </View>
-            <Text style={styles.helperText}>Ảnh sẽ được tải lên Firebase Storage khi đăng bài</Text>
+            <Text style={styles.helperText}>Ảnh sẽ được tải lên Cloudinary khi đăng bài</Text>
           </View>
 
           {/* 8. DESCRIPTION */}

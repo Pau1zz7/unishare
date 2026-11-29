@@ -265,7 +265,7 @@ export default function CreateProductScreen({ navigation }: any) {
                 </TouchableOpacity>
               )}
             </ScrollView>
-            <Text style={styles.geoMetaText}>Ảnh sẽ được tải lên Firebase Storage khi đăng bài</Text>
+            <Text style={styles.geoMetaText}>Ảnh sẽ được tải lên Cloudinary khi đăng bài</Text>
           </View>
 
           {/* 4. PRODUCT TITLE */}
