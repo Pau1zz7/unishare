@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -14,7 +14,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
-import { TaskCategory, TaskPaymentMethod } from '../types';
+import { Coordinates, TaskCategory, TaskPaymentMethod } from '../types';
 import { useAuthStore } from '../store/useAuthStore';
 import { createTask } from '../features/tasks/services/taskService';
 import { chooseImageWithPrompt } from '../lib/image/imagePickerHelper';
@@ -22,16 +22,19 @@ import {
   CAMPUS_DELIVERY_PRESETS,
   CAMPUS_PICKUP_PRESETS,
   CampusPreset,
-  DEFAULT_CAMPUS_COORDS,
-  generateGeohash,
 } from '../lib/location/locationService';
+import {
+  geocodeAddressByPhoton,
+  PlaceSuggestion,
+  searchPlacesByPhoton,
+} from '../lib/location/photonService';
 import { colors, typography, spacing, borderRadius, shadows } from '../theme/tokens';
 
 const CATEGORIES: { id: TaskCategory; label: string; icon: any }[] = [
   { id: 'delivery', label: 'Giao nhận hộ', icon: 'package' },
   { id: 'food', label: 'Mua đồ ăn', icon: 'coffee' },
   { id: 'print', label: 'In ấn photo', icon: 'file-text' },
-  { id: 'study', label: 'Gia sư / Học tập', icon: 'book-open' },
+  { id: 'study', label: 'Hỗ trợ học tập', icon: 'book-open' },
   { id: 'other', label: 'Việc khác', icon: 'grid' },
 ];
 
@@ -42,13 +45,17 @@ export default function CreateTaskScreen({ navigation }: any) {
 
   const [category, setCategory] = useState<TaskCategory>('delivery');
   const [title, setTitle] = useState('');
+
   const [pickupAddress, setPickupAddress] = useState('');
-  const [pickupCoords, setPickupCoords] = useState(DEFAULT_CAMPUS_COORDS);
+  const [pickupCoords, setPickupCoords] = useState<Coordinates | null>(null);
+  const [pickupSuggestions, setPickupSuggestions] = useState<PlaceSuggestion[]>([]);
+  const [searchingPickup, setSearchingPickup] = useState(false);
+
   const [deliveryAddress, setDeliveryAddress] = useState('');
-  const [deliveryCoords, setDeliveryCoords] = useState({
-    latitude: 10.8812,
-    longitude: 106.7828,
-  });
+  const [deliveryCoords, setDeliveryCoords] = useState<Coordinates | null>(null);
+  const [deliverySuggestions, setDeliverySuggestions] = useState<PlaceSuggestion[]>([]);
+  const [searchingDelivery, setSearchingDelivery] = useState(false);
+
   const [bounty, setBounty] = useState('25000');
   const [paymentMethod, setPaymentMethod] = useState<TaskPaymentMethod>('transfer');
   const [deadline, setDeadline] = useState('Trước 18h hôm nay');
@@ -56,28 +63,89 @@ export default function CreateTaskScreen({ navigation }: any) {
   const [images, setImages] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
 
-  const pickupGeohash = useMemo(
-    () => generateGeohash(pickupCoords.latitude, pickupCoords.longitude),
-    [pickupCoords]
-  );
-  const deliveryGeohash = useMemo(
-    () => generateGeohash(deliveryCoords.latitude, deliveryCoords.longitude),
-    [deliveryCoords]
-  );
+  useEffect(() => {
+    if (pickupCoords !== null || pickupAddress.trim().length < 2) {
+      setPickupSuggestions([]);
+      setSearchingPickup(false);
+      return;
+    }
+
+    let cancelled = false;
+    setSearchingPickup(true);
+    const timer = setTimeout(async () => {
+      const results = await searchPlacesByPhoton(pickupAddress, 5);
+      if (!cancelled) {
+        setPickupSuggestions(results);
+        setSearchingPickup(false);
+      }
+    }, 400);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [pickupAddress, pickupCoords]);
+
+  useEffect(() => {
+    if (deliveryCoords !== null || deliveryAddress.trim().length < 2) {
+      setDeliverySuggestions([]);
+      setSearchingDelivery(false);
+      return;
+    }
+
+    let cancelled = false;
+    setSearchingDelivery(true);
+    const timer = setTimeout(async () => {
+      const results = await searchPlacesByPhoton(deliveryAddress, 5);
+      if (!cancelled) {
+        setDeliverySuggestions(results);
+        setSearchingDelivery(false);
+      }
+    }, 400);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [deliveryAddress, deliveryCoords]);
 
   const formatCurrency = (val: string) => {
     const num = parseInt(val.replace(/\D/g, ''), 10);
     return isNaN(num) ? '0' : new Intl.NumberFormat('vi-VN').format(num);
   };
 
+  const handleChangePickupText = (text: string) => {
+    setPickupAddress(text);
+    setPickupCoords(null);
+  };
+
+  const handleChangeDeliveryText = (text: string) => {
+    setDeliveryAddress(text);
+    setDeliveryCoords(null);
+  };
+
   const handleSelectPickupPreset = (preset: CampusPreset) => {
     setPickupAddress(preset.address);
     setPickupCoords({ latitude: preset.latitude, longitude: preset.longitude });
+    setPickupSuggestions([]);
   };
 
   const handleSelectDeliveryPreset = (preset: CampusPreset) => {
     setDeliveryAddress(preset.address);
     setDeliveryCoords({ latitude: preset.latitude, longitude: preset.longitude });
+    setDeliverySuggestions([]);
+  };
+
+  const handleSelectPickupSuggestion = (item: PlaceSuggestion) => {
+    setPickupAddress(item.address);
+    setPickupCoords(item.coords);
+    setPickupSuggestions([]);
+  };
+
+  const handleSelectDeliverySuggestion = (item: PlaceSuggestion) => {
+    setDeliveryAddress(item.address);
+    setDeliveryCoords(item.coords);
+    setDeliverySuggestions([]);
   };
 
   const handleAddImage = () => {
@@ -87,7 +155,7 @@ export default function CreateTaskScreen({ navigation }: any) {
     }
     chooseImageWithPrompt(
       'Tải ảnh lên',
-      'Chọn ảnh từ thư viện hoặc chụp ảnh kiện hàng / hóa đơn minh họa.',
+      'Chọn ảnh từ thư viện hoặc chụp ảnh minh họa.',
       (uri) => {
         setImages((prev) => (prev.length < 3 ? [...prev, uri] : prev));
       }
@@ -101,9 +169,11 @@ export default function CreateTaskScreen({ navigation }: any) {
   const handleReset = () => {
     setTitle('');
     setPickupAddress('');
-    setPickupCoords(DEFAULT_CAMPUS_COORDS);
+    setPickupCoords(null);
+    setPickupSuggestions([]);
     setDeliveryAddress('');
-    setDeliveryCoords({ latitude: 10.8812, longitude: 106.7828 });
+    setDeliveryCoords(null);
+    setDeliverySuggestions([]);
     setBounty('25000');
     setDescription('');
     setImages([]);
@@ -127,21 +197,50 @@ export default function CreateTaskScreen({ navigation }: any) {
       return;
     }
     if (!pickupAddress.trim()) {
-      Alert.alert('Thiếu thông tin', 'Vui lòng nhập địa điểm lấy đồ/hàng.');
+      Alert.alert('Thiếu thông tin', 'Vui lòng nhập địa điểm lấy hàng.');
       return;
     }
     if (!deliveryAddress.trim()) {
       Alert.alert('Thiếu thông tin', 'Vui lòng nhập địa điểm giao đến.');
       return;
     }
+
     const bountyNum = parseInt(bounty.replace(/\D/g, ''), 10);
     if (isNaN(bountyNum) || bountyNum < 10000) {
-      Alert.alert('Thù lao không hợp lệ', 'Mức thù lao tối thiểu cho bạn sinh viên là 10.000 đ.');
+      Alert.alert('Thù lao không hợp lệ', 'Mức thù lao tối thiểu là 10.000 đ.');
       return;
     }
 
     setLoading(true);
     try {
+      let resolvedPickupCoords = pickupCoords;
+      if (!resolvedPickupCoords) {
+        const matchedPickup = await geocodeAddressByPhoton(pickupAddress.trim());
+        if (!matchedPickup) {
+          Alert.alert(
+            'Chưa xác định được điểm lấy hàng',
+            'Không tìm thấy địa chỉ này trên bản đồ. Vui lòng nhập rõ hơn hoặc chọn từ danh sách gợi ý.'
+          );
+          setLoading(false);
+          return;
+        }
+        resolvedPickupCoords = matchedPickup.coords;
+      }
+
+      let resolvedDeliveryCoords = deliveryCoords;
+      if (!resolvedDeliveryCoords) {
+        const matchedDelivery = await geocodeAddressByPhoton(deliveryAddress.trim());
+        if (!matchedDelivery) {
+          Alert.alert(
+            'Chưa xác định được điểm giao đến',
+            'Không tìm thấy địa chỉ này trên bản đồ. Vui lòng nhập rõ hơn hoặc chọn từ danh sách gợi ý.'
+          );
+          setLoading(false);
+          return;
+        }
+        resolvedDeliveryCoords = matchedDelivery.coords;
+      }
+
       await createTask(
         {
           title: title.trim(),
@@ -151,13 +250,13 @@ export default function CreateTaskScreen({ navigation }: any) {
           category,
           deadline,
           pickupLocation: {
-            latitude: pickupCoords.latitude,
-            longitude: pickupCoords.longitude,
+            latitude: resolvedPickupCoords.latitude,
+            longitude: resolvedPickupCoords.longitude,
             address: pickupAddress.trim(),
           },
           deliveryLocation: {
-            latitude: deliveryCoords.latitude,
-            longitude: deliveryCoords.longitude,
+            latitude: resolvedDeliveryCoords.latitude,
+            longitude: resolvedDeliveryCoords.longitude,
             address: deliveryAddress.trim(),
           },
           imageUrls: images,
@@ -166,11 +265,11 @@ export default function CreateTaskScreen({ navigation }: any) {
       );
 
       Alert.alert(
-        'Đăng việc thành công! 🚀',
-        'Công việc của bạn đã được lưu và hiển thị ngay trên Bảng tin sinh viên.',
+        'Đăng việc thành công',
+        'Bài đăng của bạn đã xuất hiện trên bảng tin.',
         [
           {
-            text: 'Về Bảng tin',
+            text: 'Về bảng tin',
             onPress: () => navigation?.goBack(),
           },
         ]
@@ -187,7 +286,6 @@ export default function CreateTaskScreen({ navigation }: any) {
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
-      {/* 1. HEADER */}
       <View style={styles.header}>
         <TouchableOpacity
           style={styles.closeBtn}
@@ -209,11 +307,15 @@ export default function CreateTaskScreen({ navigation }: any) {
         <ScrollView
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
         >
-          {/* 2. CATEGORY SELECTOR */}
           <View style={styles.formSection}>
             <Text style={styles.fieldLabel}>Danh mục công việc (*)</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.categoryScroll}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={styles.categoryScroll}
+            >
               {CATEGORIES.map((cat) => {
                 const isSelected = category === cat.id;
                 return (
@@ -243,42 +345,68 @@ export default function CreateTaskScreen({ navigation }: any) {
             </ScrollView>
           </View>
 
-          {/* 3. TASK TITLE */}
           <View style={styles.formSection}>
             <Text style={styles.fieldLabel}>Tiêu đề việc cần nhờ (*)</Text>
             <View style={styles.inputWrap}>
               <TextInput
                 style={styles.input}
-                placeholder="VD: Nhận hộ kiện hàng Shopee cổng 1 KTX B..."
+                placeholder="VD: Nhận hộ đơn Shopee cổng 1 KTX Khu B"
                 placeholderTextColor={colors.neutral.textMuted}
                 value={title}
                 onChangeText={setTitle}
                 maxLength={90}
               />
             </View>
-            <Text style={styles.helperText}>Tiêu đề ngắn gọn, nêu rõ tên việc và địa điểm</Text>
           </View>
 
-          {/* 4. PICKUP & DELIVERY LOCATIONS */}
           <View style={styles.formSection}>
-            <Text style={styles.fieldLabel}>Lộ trình lấy & giao hàng (*)</Text>
+            <Text style={styles.fieldLabel}>Địa điểm lấy và giao hàng (*)</Text>
 
-            {/* Pickup */}
             <View style={styles.locationInputBox}>
               <View style={[styles.locIconWrap, { backgroundColor: '#E0F2FE' }]}>
                 <Feather name="arrow-up-right" size={16} color="#0284C7" />
               </View>
               <TextInput
                 style={styles.locInput}
-                placeholder="Điểm lấy hàng (quán, cổng KTX...)"
+                placeholder="Nhập điểm lấy hàng (quán, cổng KTX, tên đường...)"
                 placeholderTextColor={colors.neutral.textMuted}
                 value={pickupAddress}
-                onChangeText={setPickupAddress}
+                onChangeText={handleChangePickupText}
               />
+              {searchingPickup ? (
+                <ActivityIndicator size="small" color={colors.primary[600]} />
+              ) : pickupCoords ? (
+                <Feather name="check-circle" size={16} color={colors.semantic.success.DEFAULT} />
+              ) : null}
             </View>
 
-            {/* Quick Pickup Pills */}
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.quickLocScroll}>
+            {pickupSuggestions.length > 0 && (
+              <View style={styles.suggestionBox}>
+                {pickupSuggestions.map((item) => (
+                  <TouchableOpacity
+                    key={item.id}
+                    style={styles.suggestionItem}
+                    onPress={() => handleSelectPickupSuggestion(item)}
+                  >
+                    <Feather name="map-pin" size={14} color={colors.primary[600]} />
+                    <View style={styles.suggestionTextCol}>
+                      <Text style={styles.suggestionName} numberOfLines={1}>
+                        {item.name}
+                      </Text>
+                      <Text style={styles.suggestionAddress} numberOfLines={1}>
+                        {item.address}
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
+
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={styles.quickLocScroll}
+            >
               {CAMPUS_PICKUP_PRESETS.map((loc) => (
                 <TouchableOpacity
                   key={loc.id}
@@ -289,28 +417,54 @@ export default function CreateTaskScreen({ navigation }: any) {
                 </TouchableOpacity>
               ))}
             </ScrollView>
-            <Text style={styles.geoMetaText}>
-              Tọa độ lấy: {pickupCoords.latitude.toFixed(4)}, {pickupCoords.longitude.toFixed(4)} • Geohash: {pickupGeohash}
-            </Text>
 
-            <View style={{ height: 12 }} />
+            <View style={{ height: 14 }} />
 
-            {/* Delivery */}
             <View style={styles.locationInputBox}>
               <View style={[styles.locIconWrap, { backgroundColor: '#DCFCE7' }]}>
                 <Feather name="map-pin" size={16} color="#16A34A" />
               </View>
               <TextInput
                 style={styles.locInput}
-                placeholder="Điểm giao đến (phòng KTX, tòa nhà...)"
+                placeholder="Nhập điểm giao đến (phòng KTX, tòa nhà...)"
                 placeholderTextColor={colors.neutral.textMuted}
                 value={deliveryAddress}
-                onChangeText={setDeliveryAddress}
+                onChangeText={handleChangeDeliveryText}
               />
+              {searchingDelivery ? (
+                <ActivityIndicator size="small" color={colors.primary[600]} />
+              ) : deliveryCoords ? (
+                <Feather name="check-circle" size={16} color={colors.semantic.success.DEFAULT} />
+              ) : null}
             </View>
 
-            {/* Quick Delivery Pills */}
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.quickLocScroll}>
+            {deliverySuggestions.length > 0 && (
+              <View style={styles.suggestionBox}>
+                {deliverySuggestions.map((item) => (
+                  <TouchableOpacity
+                    key={item.id}
+                    style={styles.suggestionItem}
+                    onPress={() => handleSelectDeliverySuggestion(item)}
+                  >
+                    <Feather name="map-pin" size={14} color="#16A34A" />
+                    <View style={styles.suggestionTextCol}>
+                      <Text style={styles.suggestionName} numberOfLines={1}>
+                        {item.name}
+                      </Text>
+                      <Text style={styles.suggestionAddress} numberOfLines={1}>
+                        {item.address}
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
+
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={styles.quickLocScroll}
+            >
               {CAMPUS_DELIVERY_PRESETS.map((loc) => (
                 <TouchableOpacity
                   key={loc.id}
@@ -321,12 +475,8 @@ export default function CreateTaskScreen({ navigation }: any) {
                 </TouchableOpacity>
               ))}
             </ScrollView>
-            <Text style={styles.geoMetaText}>
-              Tọa độ giao: {deliveryCoords.latitude.toFixed(4)}, {deliveryCoords.longitude.toFixed(4)} • Geohash: {deliveryGeohash}
-            </Text>
           </View>
 
-          {/* 5. BOUNTY & PAYMENT METHOD */}
           <View style={styles.formSection}>
             <Text style={styles.fieldLabel}>Thù lao đề xuất (*)</Text>
             <View style={styles.bountyInputBox}>
@@ -339,14 +489,16 @@ export default function CreateTaskScreen({ navigation }: any) {
               <Text style={styles.currencySuffix}>VNĐ</Text>
             </View>
 
-            {/* Quick Bounty Options */}
             <View style={styles.quickBountyRow}>
               {QUICK_BOUNTIES.map((amt) => {
                 const isSelected = parseInt(bounty, 10) === amt;
                 return (
                   <TouchableOpacity
                     key={amt}
-                    style={[styles.quickBountyChip, isSelected && styles.quickBountyChipActive]}
+                    style={[
+                      styles.quickBountyChip,
+                      isSelected && styles.quickBountyChipActive,
+                    ]}
                     onPress={() => setBounty(amt.toString())}
                   >
                     <Text
@@ -362,7 +514,6 @@ export default function CreateTaskScreen({ navigation }: any) {
               })}
             </View>
 
-            {/* Payment Method Radio */}
             <Text style={[styles.fieldLabel, { marginTop: spacing[3] }]}>
               Phương thức thanh toán
             </Text>
@@ -377,7 +528,11 @@ export default function CreateTaskScreen({ navigation }: any) {
                 <Feather
                   name="credit-card"
                   size={16}
-                  color={paymentMethod === 'transfer' ? colors.primary[600] : colors.neutral.textMuted}
+                  color={
+                    paymentMethod === 'transfer'
+                      ? colors.primary[600]
+                      : colors.neutral.textMuted
+                  }
                 />
                 <Text
                   style={[
@@ -385,7 +540,7 @@ export default function CreateTaskScreen({ navigation }: any) {
                     paymentMethod === 'transfer' && styles.radioTextActive,
                   ]}
                 >
-                  Chuyển khoản (MoMo/Bank)
+                  Chuyển khoản
                 </Text>
               </TouchableOpacity>
 
@@ -399,7 +554,11 @@ export default function CreateTaskScreen({ navigation }: any) {
                 <Feather
                   name="dollar-sign"
                   size={16}
-                  color={paymentMethod === 'cash' ? colors.primary[600] : colors.neutral.textMuted}
+                  color={
+                    paymentMethod === 'cash'
+                      ? colors.primary[600]
+                      : colors.neutral.textMuted
+                  }
                 />
                 <Text
                   style={[
@@ -413,7 +572,6 @@ export default function CreateTaskScreen({ navigation }: any) {
             </View>
           </View>
 
-          {/* 6. DEADLINE / TIME */}
           <View style={styles.formSection}>
             <Text style={styles.fieldLabel}>Thời gian hoàn thành</Text>
             <View style={styles.deadlineRow}>
@@ -436,13 +594,16 @@ export default function CreateTaskScreen({ navigation }: any) {
             </View>
           </View>
 
-          {/* 7. IMAGES UPLOAD */}
           <View style={styles.formSection}>
             <Text style={styles.fieldLabel}>Ảnh đính kèm ({images.length}/3)</Text>
             <View style={styles.imagesRow}>
               {images.map((url, i) => (
                 <View key={i} style={styles.imageThumbBox}>
-                  <Image source={{ uri: url }} style={styles.imageThumb} resizeMode="cover" />
+                  <Image
+                    source={{ uri: url }}
+                    style={styles.imageThumb}
+                    resizeMode="cover"
+                  />
                   <TouchableOpacity
                     style={styles.removeImageBtn}
                     onPress={() => handleRemoveImage(i)}
@@ -455,22 +616,20 @@ export default function CreateTaskScreen({ navigation }: any) {
               {images.length < 3 && (
                 <TouchableOpacity style={styles.uploadBox} onPress={handleAddImage}>
                   <Feather name="camera" size={24} color={colors.primary[600]} />
-                  <Text style={styles.uploadText}>+ Thêm ảnh</Text>
+                  <Text style={styles.uploadText}>Thêm ảnh</Text>
                 </TouchableOpacity>
               )}
             </View>
-            <Text style={styles.helperText}>Ảnh sẽ được tải lên Firebase Storage khi đăng bài</Text>
           </View>
 
-          {/* 8. DESCRIPTION */}
           <View style={styles.formSection}>
-            <Text style={styles.fieldLabel}>Mô tả chi tiết & Ghi chú</Text>
+            <Text style={styles.fieldLabel}>Mô tả chi tiết</Text>
             <View style={styles.textAreaWrap}>
               <TextInput
                 style={styles.textArea}
                 multiline
                 numberOfLines={4}
-                placeholder="Ghi chú thêm: Cân nặng kiện hàng, số phòng, liên hệ hoặc lưu ý khác..."
+                placeholder="Ghi chú thêm về kiện hàng, số phòng hoặc lưu ý giao nhận..."
                 placeholderTextColor={colors.neutral.textMuted}
                 value={description}
                 onChangeText={setDescription}
@@ -482,7 +641,6 @@ export default function CreateTaskScreen({ navigation }: any) {
         </ScrollView>
       </KeyboardAvoidingView>
 
-      {/* 9. SUBMIT BUTTON */}
       <View style={styles.bottomBar}>
         <TouchableOpacity
           style={[styles.submitBtn, loading && styles.submitBtnDisabled]}
@@ -496,7 +654,7 @@ export default function CreateTaskScreen({ navigation }: any) {
             <Feather name="check" size={20} color="#FFFFFF" style={{ marginRight: 6 }} />
           )}
           <Text style={styles.submitBtnText}>
-            {loading ? 'Đang tải ảnh & đăng tin...' : 'Đăng việc vặt ngay'}
+            {loading ? 'Đang đăng tin...' : 'Đăng việc vặt'}
           </Text>
         </TouchableOpacity>
       </View>
@@ -590,11 +748,6 @@ const styles = StyleSheet.create({
     fontSize: typography.fontSize.sm,
     color: colors.neutral.textPrimary,
   },
-  helperText: {
-    fontSize: 11,
-    color: colors.neutral.textMuted,
-    marginTop: 6,
-  },
   locationInputBox: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -617,25 +770,51 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: typography.fontSize.sm,
     color: colors.neutral.textPrimary,
+    marginRight: spacing[2],
+  },
+  suggestionBox: {
+    marginTop: 6,
+    backgroundColor: colors.neutral.surface,
+    borderRadius: borderRadius.lg,
+    borderWidth: 1,
+    borderColor: colors.neutral.border,
+    overflow: 'hidden',
+  },
+  suggestionItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: spacing[3],
+    paddingVertical: spacing[2],
+    borderBottomWidth: 1,
+    borderBottomColor: colors.neutral.divider,
+    gap: spacing[2],
+  },
+  suggestionTextCol: {
+    flex: 1,
+  },
+  suggestionName: {
+    fontSize: typography.fontSize.xs,
+    fontWeight: typography.fontWeight.semibold,
+    color: colors.neutral.textPrimary,
+  },
+  suggestionAddress: {
+    fontSize: 11,
+    color: colors.neutral.textMuted,
+    marginTop: 1,
   },
   quickLocScroll: {
-    marginTop: 6,
+    marginTop: 8,
   },
   quickLocChip: {
     backgroundColor: '#F1F5F9',
     paddingHorizontal: spacing[2],
-    paddingVertical: 4,
+    paddingVertical: 5,
     borderRadius: borderRadius.md,
     marginRight: 6,
   },
   quickLocText: {
     fontSize: 11,
     color: colors.neutral.textSecondary,
-  },
-  geoMetaText: {
-    fontSize: 10,
-    color: colors.neutral.textMuted,
-    marginTop: 4,
   },
   bountyInputBox: {
     flexDirection: 'row',

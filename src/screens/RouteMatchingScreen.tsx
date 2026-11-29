@@ -34,7 +34,7 @@ type PickerTarget = 'origin' | 'destination' | null;
 
 const MAX_DEVIATION_METERS = 300;
 
-export default function RouteMatchingScreen({ navigation }: any) {
+export default function RouteMatchingScreen({ route, navigation }: any) {
   const mapRef = useRef<MapView>(null);
 
   const [origin, setOrigin] = useState<CampusPreset>(CAMPUS_PRESETS[0]);
@@ -50,6 +50,35 @@ export default function RouteMatchingScreen({ navigation }: any) {
   const [sheetExpanded, setSheetExpanded] = useState(false);
   const [loadingRoute, setLoadingRoute] = useState(true);
   const [pickerTarget, setPickerTarget] = useState<PickerTarget>(null);
+
+  useEffect(() => {
+    const incomingTask = route?.params?.task;
+    if (
+      typeof incomingTask?.pickupLocation?.latitude === 'number' &&
+      typeof incomingTask?.pickupLocation?.longitude === 'number' &&
+      typeof incomingTask?.deliveryLocation?.latitude === 'number' &&
+      typeof incomingTask?.deliveryLocation?.longitude === 'number'
+    ) {
+      setOrigin({
+        id: `task-pickup-${incomingTask.taskId}`,
+        name: incomingTask.pickupLocation.address || 'Điểm lấy hàng',
+        address: incomingTask.pickupLocation.address || '',
+        coords: {
+          latitude: incomingTask.pickupLocation.latitude,
+          longitude: incomingTask.pickupLocation.longitude,
+        },
+      });
+      setDestination({
+        id: `task-delivery-${incomingTask.taskId}`,
+        name: incomingTask.deliveryLocation.address || 'Điểm giao hàng',
+        address: incomingTask.deliveryLocation.address || '',
+        coords: {
+          latitude: incomingTask.deliveryLocation.latitude,
+          longitude: incomingTask.deliveryLocation.longitude,
+        },
+      });
+    }
+  }, [route?.params?.task]);
 
   const fitMapToRoute = useCallback((coords: Coordinates[]) => {
     if (coords.length >= 2) {

@@ -16,6 +16,8 @@ export interface User {
   completedTasksCount?: number;
   postedTasksCount?: number;
   activeProductsCount?: number;
+  showPhonePublic?: boolean;
+  profileCompleted?: boolean;
 }
 
 export interface RegisterInput {
@@ -44,7 +46,7 @@ export interface Task {
   requesterName: string;
   requesterAvatar?: string | null;
   requesterTrustScore?: number;
-  bounty: number; // VNĐ
+  bounty: number;
   paymentMethod: TaskPaymentMethod;
   pickupLocation: LocationPoint;
   deliveryLocation: LocationPoint;
@@ -118,7 +120,7 @@ export interface MapMarkerItem {
   requesterOrSellerName?: string;
   trustScore?: number;
   address: string;
-  deviationMeters?: number; // Độ lệch so với tuyến đường (VD: 80m, 150m)
+  deviationMeters?: number;
   latitude: number;
   longitude: number;
   rawTask?: Task;
@@ -140,7 +142,7 @@ export interface Review {
   reviewerName: string;
   reviewerAvatar?: string | null;
   targetUserId: string;
-  rating: number; // 1 to 5
+  rating: number;
   comment: string;
   tags?: string[];
   relatedType: 'task' | 'product' | 'tutor';
@@ -190,5 +192,3 @@ export interface Message {
   createdAt: number;
   isRead?: boolean;
 }
-
-
